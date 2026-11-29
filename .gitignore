@@ -1,12 +1,14 @@
 *
-# !lib/
-# !lib/**
 !src/
 !src/**
 !include/
 !include/**
 !tests/
 !tests/**
+!examples/
+!examples/**
+!docs/
+!docs/**
 !.gitignore
 !CMakeLists.txt
 !README.md
