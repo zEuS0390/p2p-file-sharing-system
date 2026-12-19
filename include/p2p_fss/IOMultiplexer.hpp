@@ -14,9 +14,9 @@ struct IOMultiplexer
   ~IOMultiplexer();
   int createFD() const;
   int addFD(int fd) const;
-  void readFD(int fd, void* buffer, std::size_t buffer_size) const;
-  void writeFD(int fd, const void* buffer, std::size_t buffer_size) const;
-  void removeFD(int fd) const;
+  int readFD(int fd, void* buffer, std::size_t buffer_size) const;
+  int writeFD(int fd, const void* buffer, std::size_t buffer_size) const;
+  int removeFD(int fd) const;
   int modifyFDSettings(int fd, epoll_event& ev) const;
   template <typename Func, typename = std::enable_if_t<std::is_invocable_v<Func, int, epoll_event&> > >
   void onFDEvents(Func&& func);

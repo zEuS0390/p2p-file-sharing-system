@@ -4,7 +4,8 @@ enable_testing()
 
 set(
   CPP_SOURCES
-  "hello_test.cpp"
+  "io_multiplexer_test.cpp"
+  "thread_pool_test.cpp"
 )
 
 foreach(src IN LISTS CPP_SOURCES)

@@ -99,7 +99,10 @@ void ConnectionManager::processCommand(Command::AddAllListenerSockets& command)
   std::swap(m_listen_fds, command.m_listen_fds);
   for (const int& listen_fd: m_listen_fds)
     if (m_io_multiplexer.addFD(listen_fd) < 0)
+    {
       std::cout << "eventfd: couldn't add command fd to epoll.\n" << std::flush;
+      close(listen_fd);
+    }
 }
 
 void ConnectionManager::processCommand(Command::AddConnection& command)
