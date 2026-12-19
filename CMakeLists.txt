@@ -28,22 +28,16 @@ set(BUILD_SHARED_LIBS ON)
 set(
   NETWORK_SRC_FILES
   "src/ConnectionManager.cpp"
+  "src/Server.cpp"
+  "src/Client.cpp"
   "src/MessageHandler.cpp"
   "src/IOMultiplexer.cpp"
   "src/ThreadPool.cpp"
 )
 
-add_library(
-  p2p_fss
-  SHARED
-  ${NETWORK_SRC_FILES}
-)
+add_library(p2p_fss SHARED ${NETWORK_SRC_FILES})
 
-target_include_directories(
-  p2p_fss
-  PUBLIC
-  "${CMAKE_CURRENT_SOURCE_DIR}/include"
-)
+target_include_directories(p2p_fss PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
 
 set_target_properties(
   p2p_fss
@@ -52,6 +46,6 @@ set_target_properties(
   "${CMAKE_BINARY_DIR}/lib"
 )
 
+add_subdirectory("${CMAKE_SOURCE_DIR}/examples")
 add_subdirectory("${CMAKE_SOURCE_DIR}/tests")
-add_subdirectory("${CMAKE_SOURCE_DIR}/gtests")
 

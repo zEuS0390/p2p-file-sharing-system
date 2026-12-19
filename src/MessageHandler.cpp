@@ -35,45 +35,64 @@ void MessageHandler::dispatchMessage(Connection& connection, const char* data)
         .request_id = message_request_header.request_id,
         .message_size = message_request_header.message_size
       };
+      
+      std::string_view message {data+sizeof(MessageRequestHeader), message_request_header.message_size};
 
       std::vector<char> payload;
       appendBytes(payload, &message_reponse_header, sizeof(message_reponse_header));
-      appendBytes(payload, data+sizeof(MessageRequestHeader), message_request_header.message_size);
+      appendBytes(payload, message.data(), message.size());
       queueMessage(connection, MessageType::MESSAGE_RESPONSE, payload.data(), payload.size());
+
+      auto& handler = std::get<message_handler_detail::HandlerSlot<MessageType::MESSAGE_REQUEST> >(handlers).function;
+      if (handler)
+        handler(message_reponse_header.request_id, message);
 
       break;
     }
     case MessageType::MESSAGE_RESPONSE:
     {
       MessageResponseHeader message_reponse_header {};
-      std::memcpy(&message_reponse_header, data, connection.current_header.payload_size);
+
+      std::memcpy(&message_reponse_header, data, sizeof(MessageResponseHeader));
+
       std::string_view message {data+sizeof(MessageResponseHeader), message_reponse_header.message_size};
+
       auto& handler = std::get<message_handler_detail::HandlerSlot<MessageType::MESSAGE_RESPONSE> >(handlers).function;
+
       if (handler)
         handler(message_reponse_header.request_id, message);
+
       break;
     }
     case MessageType::FILE_INFO_REQUEST:
     {
       FileRequestHeader file_request_header {};
+
       std::memcpy(&file_request_header, data, sizeof(FileRequestHeader));
+
       const char* file_name {data + sizeof(file_request_header)};
+
       std::string file_name_str {file_name, file_request_header.filename_size};
+
       std::ifstream input_file_stream {file_name_str, std::ios::binary | std::ios::ate};
 
       // Check if oopening the file was not successful
       if (!input_file_stream.is_open())
       {
         std::string buffer {std::strerror(errno)};
+
         FileErrorHeader file_error_header {
             .error_code = FileErrorCode::FILE_GENERIC_ERROR,
             .message_size = buffer.size()
         };
+
         std::vector<char> payload;
         appendBytes(payload, &file_error_header, sizeof(FileErrorHeader));
         appendBytes(payload, buffer.data(), buffer.size());
         queueMessage(connection, MessageType::FILE_ERROR, payload.data(), payload.size());
+
         input_file_stream.close();
+
         break;
       }
 
@@ -92,18 +111,26 @@ void MessageHandler::dispatchMessage(Connection& connection, const char* data)
     case MessageType::FILE_ERROR:
     {
       FileErrorHeader file_error_header;
+
       std::memcpy(&file_error_header, data, sizeof(FileErrorHeader));
+
       std::string_view error_message {data+sizeof(FileErrorHeader), file_error_header.message_size};
+
       auto& handler = std::get<message_handler_detail::HandlerSlot<MessageType::FILE_ERROR> >(handlers).function;
+
       if (handler)
         handler(file_error_header.transfer_id, error_message);
+
       break;
     }
     case MessageType::FILE_DOWNLOAD_REQUEST:
     {
       FileDownloadRequestHeader file_download_request_header {};
+
       std::memcpy(&file_download_request_header, data, sizeof(FileDownloadRequestHeader));
+
       const char* file_name {data + sizeof(FileDownloadRequestHeader)};
+
       std::string file_name_str {file_name, file_download_request_header.filename_size};
 
       // Verify the file 
@@ -111,16 +138,21 @@ void MessageHandler::dispatchMessage(Connection& connection, const char* data)
       if (!input_file_stream.is_open())
       {
         std::string_view error_message {std::strerror(errno)};
+
         FileErrorHeader file_error_header {
           .transfer_id = 0,
           .error_code = FileErrorCode::FILE_GENERIC_ERROR,
           .message_size = error_message.size()
         };
+
         std::vector<char> payload;
+
         appendBytes(payload, &file_error_header, sizeof(FileErrorHeader));
         appendBytes(payload, error_message.data(), error_message.size());
         queueMessage(connection, MessageType::FILE_ERROR, payload.data(), payload.size());
+
         input_file_stream.close();
+
         break;
       }
 
@@ -255,28 +287,31 @@ void MessageHandler::dispatchMessage(Connection& connection, const char* data)
 
       OutgoingFileTransfer outgoing_file {std::move(input_file_stream), file_name_str, file_size, 0};
 
-      connection.outgoing_files.emplace(
-        file_info_header.transfer_id,
-        std::move(outgoing_file)
-      );
+      connection.outgoing_files.emplace(file_info_header.transfer_id, std::move(outgoing_file));
 
       auto& handler = std::get<message_handler_detail::HandlerSlot<MessageType::FILE_UPLOAD_RESPONSE> >(handlers).function;
+
       if (handler)
-        handler(file_info_header.transfer_id);
+        handler(file_info_header.transfer_id, file_size);
 
       break;
     }
     case MessageType::FILE_CHUNK:
     {
       FileChunkHeader file_chunk_header {};
+
       std::memcpy(&file_chunk_header, data, sizeof(FileChunkHeader));
+
       const char* file_chunk = data + sizeof(FileChunkHeader);
+
       auto it {connection.incoming_files.find(file_chunk_header.transfer_id)};
+
       if (it != connection.incoming_files.end())
       {
         IncomingFileTransfer& incoming_file {it->second};
         incoming_file.file.write(file_chunk, file_chunk_header.chunk_size);
         incoming_file.bytes_received += file_chunk_header.chunk_size;
+
         if (incoming_file.bytes_received == incoming_file.file_size)
         {
           incoming_file.file.close();
@@ -287,22 +322,34 @@ void MessageHandler::dispatchMessage(Connection& connection, const char* data)
           queueMessage(connection, MessageType::FILE_END, payload.data(), payload.size());
         }
       }
+
       auto& handler = std::get<message_handler_detail::HandlerSlot<MessageType::FILE_CHUNK> >(handlers).function;
+
       if (handler)
         handler(file_chunk_header.transfer_id, file_chunk_header.chunk_size);
+
       break;
     }
     case MessageType::FILE_END:
     {
       FileEndHeader file_end_header {};
+
       std::memcpy(&file_end_header, data, sizeof(FileEndHeader));
+
       auto it {connection.outgoing_files.find(file_end_header.transfer_id)};
+
       if (it != connection.outgoing_files.end())
       {
         OutgoingFileTransfer& outgoing_file {it->second};
         outgoing_file.file.close();
         connection.outgoing_files.erase(it);
       }
+
+      auto& handler = std::get<message_handler_detail::HandlerSlot<MessageType::FILE_END> >(handlers).function;
+
+      if (handler)
+        handler(file_end_header.transfer_id);
+
       break;
     }
     default:
@@ -310,12 +357,7 @@ void MessageHandler::dispatchMessage(Connection& connection, const char* data)
   }
 }
 
-void MessageHandler::queueMessage(
-  Connection& connection,
-  const MessageType& message_type,
-  const char* data,
-  std::size_t length
-)
+void MessageHandler::queueMessage(Connection& connection, const MessageType& message_type, const char* data, std::size_t length)
 {
   MessageHeader message_header {};
   message_header.payload_size = length;
@@ -327,36 +369,56 @@ void MessageHandler::queueMessage(
 bool MessageHandler::queueNextFileChunk(Connection &connection, std::uint64_t transfer_id)
 {
   auto it {connection.outgoing_files.find(transfer_id)};
+
   if (it == connection.outgoing_files.end())
     return false;
+
   constexpr std::uint64_t MAX_CHUNK_SIZE {1024 * 64};
+
   OutgoingFileTransfer& outgoing_file {it->second};
+
   if (outgoing_file.bytes_sent >= outgoing_file.file_size)
   {
+    if (outgoing_file.end_sent)
+      return false;
     FileEndHeader file_end_header {};
     file_end_header.transfer_id = transfer_id;
     std::vector<char> payload (sizeof(FileEndHeader));
     std::memcpy(payload.data(), &file_end_header, sizeof(FileEndHeader));
     queueMessage(connection, MessageType::FILE_END, payload.data(), payload.size());
+    outgoing_file.end_sent = true;
     return true;
   }
+
   const std::uint64_t remaining {outgoing_file.file_size - outgoing_file.bytes_sent};
   const std::uint64_t chunk_size {std::min(remaining, MAX_CHUNK_SIZE)};
+
   std::vector<char> payload (sizeof(FileChunkHeader) + chunk_size);
+
   FileChunkHeader file_chunk_header {
     .transfer_id = transfer_id,
     .chunk_size = chunk_size
   };
+
   std::memcpy(payload.data(), &file_chunk_header, sizeof(FileChunkHeader));
+
   outgoing_file.file.read(payload.data() + sizeof(FileChunkHeader), chunk_size);
+
   std::streamsize bytes_read {outgoing_file.file.gcount()};
+
   if (bytes_read <= 0)
     return false;
+
   payload.resize(sizeof(FileChunkHeader) + bytes_read);
+
   queueMessage(connection, MessageType::FILE_CHUNK, payload.data(), payload.size());
+
   outgoing_file.bytes_sent += bytes_read;
+
   auto& handler {std::get<message_handler_detail::HandlerSlot<MessageType::FILE_UPLOAD_PROGRESS> >(handlers).function};
+
   if (handler)
     handler(transfer_id, outgoing_file.bytes_sent, outgoing_file.file_size);
+
   return true;
 }

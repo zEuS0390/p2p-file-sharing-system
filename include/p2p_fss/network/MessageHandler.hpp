@@ -16,6 +16,12 @@ namespace message_handler_detail
   struct MessageTraits;
 
   template <>
+  struct MessageTraits<MessageType::MESSAGE_REQUEST>
+  {
+    using Handler = std::function<void(std::uint64_t, std::string_view)>;
+  };
+
+  template <>
   struct MessageTraits<MessageType::MESSAGE_RESPONSE>
   {
     using Handler = std::function<void(std::uint64_t, std::string_view)>;
@@ -30,7 +36,7 @@ namespace message_handler_detail
   template <>
   struct MessageTraits<MessageType::FILE_UPLOAD_RESPONSE>
   {
-    using Handler = std::function<void(std::uint64_t)>;
+    using Handler = std::function<void(std::uint64_t, std::uint64_t)>;
   };
 
   template <>
@@ -43,6 +49,12 @@ namespace message_handler_detail
   struct MessageTraits<MessageType::FILE_CHUNK>
   {
     using Handler = std::function<void(std::uint64_t, std::uint64_t)>;
+  };
+
+  template <>
+  struct MessageTraits<MessageType::FILE_END>
+  {
+    using Handler = std::function<void(std::uint64_t)>;
   };
 
   template <>
@@ -66,14 +78,15 @@ class MessageHandler
 {
 private:
   using Handlers = std::tuple<
+    message_handler_detail::HandlerSlot<MessageType::MESSAGE_REQUEST>,
     message_handler_detail::HandlerSlot<MessageType::MESSAGE_RESPONSE>,
     message_handler_detail::HandlerSlot<MessageType::FILE_DOWNLOAD_RESPONSE>,
     message_handler_detail::HandlerSlot<MessageType::FILE_UPLOAD_RESPONSE>,
     message_handler_detail::HandlerSlot<MessageType::FILE_UPLOAD_PROGRESS>,
     message_handler_detail::HandlerSlot<MessageType::FILE_CHUNK>,
+    message_handler_detail::HandlerSlot<MessageType::FILE_END>,
     message_handler_detail::HandlerSlot<MessageType::FILE_ERROR>
   >;
-  Handlers handlers;
   void appendBytes(std::vector<char>& buffer, const void* data, std::size_t size_t);
 public:
   void dispatchMessage(Connection& connection, const char* data);
@@ -89,6 +102,8 @@ public:
     >
   >
   void on(Func&& func);
+public:
+  Handlers handlers;
 };
 
 template <MessageType T, typename Func, typename>

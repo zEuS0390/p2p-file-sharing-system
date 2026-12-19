@@ -1,10 +1,11 @@
 #include <sys/epoll.h>
 #include <stdexcept>
+#include <sys/eventfd.h>
 #include <unistd.h>
 #include <iostream>
 #include <cstring>
 
-#include "p2p_fss/network/IOMultiplexer.hpp"
+#include "p2p_fss/IOMultiplexer.hpp"
 
 IOMultiplexer::IOMultiplexer():
   m_epfd{-1}
@@ -17,6 +18,14 @@ IOMultiplexer::IOMultiplexer():
 IOMultiplexer::~IOMultiplexer()
 {
   close(m_epfd);
+}
+
+int IOMultiplexer::createFD() const
+{
+  int fd {eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC)};
+  if (fd == -1)
+    throw std::runtime_error("eventfd (fd) error.");
+  return fd;
 }
 
 int IOMultiplexer::addFD(int fd) const
@@ -33,9 +42,9 @@ int IOMultiplexer::addFD(int fd) const
   return 0;
 }
 
-void IOMultiplexer::readFD(int fd, const void *buffer, std::size_t buffer_size) const
+void IOMultiplexer::readFD(int fd, void *buffer, std::size_t buffer_size) const
 {
-  if (::read(fd, &buffer, sizeof(buffer_size)) == -1)
+  if (::read(fd, buffer, buffer_size) == -1)
   {
     if (errno != EAGAIN && errno != EWOULDBLOCK)
       std::cerr << "read command fd" << std::endl;
@@ -44,7 +53,7 @@ void IOMultiplexer::readFD(int fd, const void *buffer, std::size_t buffer_size) 
 
 void IOMultiplexer::writeFD(int fd, const void *buffer, std::size_t buffer_size) const
 {
-  if (::write(fd, buffer, sizeof(buffer_size)) == -1)
+  if (::write(fd, buffer, buffer_size) == -1)
   {
     if (errno != EAGAIN && errno != EWOULDBLOCK)
       std::cerr << "write command fd" << std::endl;

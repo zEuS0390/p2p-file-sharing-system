@@ -1,16 +1,10 @@
 cmake_minimum_required(VERSION 3.17)
 
+enable_testing()
+
 set(
   CPP_SOURCES
-  "server.cpp"
-  "client.cpp"
-  "peer.cpp"
-  "file_download.cpp"
-  "file_upload.cpp"
-  "file_info.cpp"
-  "multiple_file_downloads.cpp"
-  "multiple_file_uploads.cpp"
-  "use_thread_pool.cpp"
+  "hello_test.cpp"
 )
 
 foreach(src IN LISTS CPP_SOURCES)
@@ -21,7 +15,8 @@ foreach(src IN LISTS CPP_SOURCES)
   # Remove all underscores from the filename to generate a clean target name
   string(REPLACE "_" "" target_name "${target_name}")
 
-  # Create an executable target using the generated target name and the corresponding source file
+  # Create an executable target using the generated target name and the 
+  # corresponding source file
   add_executable(
     ${target_name}
     "${CMAKE_CURRENT_SOURCE_DIR}/${src}"
@@ -36,7 +31,11 @@ foreach(src IN LISTS CPP_SOURCES)
   )
 
   # Link the executable against the p2p_fss library
-  target_link_libraries(${target_name} PRIVATE p2p_fss)
+  target_link_libraries(${target_name} PRIVATE p2p_fss GTest::gtest_main)
+
+  include(GoogleTest)
+
+  gtest_discover_tests(${target_name})
 
 endforeach()
 

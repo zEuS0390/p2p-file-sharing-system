@@ -11,7 +11,7 @@
 #include <queue>
 
 #include "p2p_fss/network/MessageHandler.hpp"
-#include "p2p_fss/network/IOMultiplexer.hpp"
+#include "p2p_fss/IOMultiplexer.hpp"
 #include "p2p_fss/types/MessageType.hpp"
 #include "p2p_fss/types/Connection.hpp"
 #include "p2p_fss/types/Command.hpp"
@@ -33,30 +33,31 @@ public:
   void initListeners(std::uint16_t port);
   void startListening();
   void stopListening();
-  void runEventLoop();
-  void stopEventLoop();
-  bool getEventLoopStatus() const;
-  void setEventLoopStatus(bool status);
+  void handleEvents();
+  void dispatchEvent(int fd, epoll_event& ev);
   int connect(const std::string& hostname, std::uint16_t port);
-  int disconnect(int socket_descriptor);
-  int send(
-    int socket_descriptor,
-    const MessageType& message_type,
-    const char* data,
-    std::size_t length
-  );
-public:
-  MessageHandler m_message_handler;
+  int disconnect(int fd);
+  int send(int fd, const MessageType& message_type, const char* data, std::size_t length);
+  template <MessageType T, typename Func>
+  void on(Func&& func);
 protected:
+  MessageHandler            m_message_handler;
   IOMultiplexer             m_io_multiplexer;
   std::mutex                m_mutex;
-  std::atomic<bool>         m_is_event_running;
   std::atomic<bool>         m_is_listen_running;
   std::atomic<int>          m_command_fd;
   std::unordered_set<int>   m_listen_fds;
   Commands                  m_commands;
   Connections               m_connections;
 };
+
+template <MessageType T, typename Func>
+void ConnectionManager::on(Func&& handler)
+{
+  m_message_handler.on<T>(
+    std::forward<Func>(handler)
+  );
+}
 
 #endif // P2P_FSS_NETWORK_CONNECTION_MANAGER_HPP
 

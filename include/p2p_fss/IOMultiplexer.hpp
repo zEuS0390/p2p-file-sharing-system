@@ -10,22 +10,23 @@
 
 struct IOMultiplexer
 {
-  std::atomic<int> m_epfd;
-  static constexpr int MAX_EVENTS {64};
-  std::array<epoll_event, MAX_EVENTS> m_epoll_events;
   IOMultiplexer();
   ~IOMultiplexer();
+  int createFD() const;
   int addFD(int fd) const;
-  void readFD(int fd, const void* buffer, std::size_t buffer_size) const;
+  void readFD(int fd, void* buffer, std::size_t buffer_size) const;
   void writeFD(int fd, const void* buffer, std::size_t buffer_size) const;
   void removeFD(int fd) const;
   int modifyFDSettings(int fd, epoll_event& ev) const;
   template <typename Func, typename = std::enable_if_t<std::is_invocable_v<Func, int, epoll_event&> > >
-  void monitorEvents(Func&& func);
+  void onFDEvents(Func&& func);
+  std::atomic<int> m_epfd;
+  static constexpr int MAX_EVENTS {64};
+  std::array<epoll_event, MAX_EVENTS> m_epoll_events;
 };
 
 template <typename Func, typename>
-void IOMultiplexer::monitorEvents(Func&& func)
+void IOMultiplexer::onFDEvents(Func&& func)
 {
   int ready {epoll_wait(m_epfd,m_epoll_events.data(),MAX_EVENTS,-1)};
   if (ready == -1)

@@ -25,11 +25,10 @@
 
 // Constructor
 ConnectionManager::ConnectionManager():
-  m_is_event_running{false},
   m_is_listen_running{false},
   m_command_fd{-1}
 {
-  m_command_fd = eventfd(0,EFD_NONBLOCK | EFD_CLOEXEC);
+  m_command_fd = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
   if (m_command_fd == -1)
     throw std::runtime_error("eventfd (m_command_fd) error.");
   m_io_multiplexer.addFD(m_command_fd);
@@ -261,187 +260,171 @@ void ConnectionManager::stopListening()
   m_is_listen_running.store(false);
 }
 
-void ConnectionManager::runEventLoop()
+void ConnectionManager::dispatchEvent(int fd, epoll_event& ev)
 {
-  m_is_event_running.store(true);
-  while (m_is_event_running.load())
+  auto it = m_connections.find(fd);
+  if (it == m_connections.end())
+    return;
+  Connection& conn {*it->second};
+  if (ev.events & EPOLLIN)
   {
-    m_io_multiplexer.monitorEvents(
-        [this](int fd, epoll_event& ev)
-        {
-          if (fd == m_command_fd)
-          {
-            std::uint64_t value {};
-            m_io_multiplexer.readFD(m_command_fd, &value, sizeof(value));
-            processCommands();
-            return;
-          }
-          {
-            auto it {m_listen_fds.find(fd)};
-            if (it != m_listen_fds.end())
-            {
-              const int& fd = *it;
-              Endpoint client_info {};
-              int client {
-                accept(
-                  fd,
-                  (struct sockaddr*)&client_info.socket_address_information,
-                  &client_info.socket_address_information_length)
-              };
-              if (client == -1)
-                return;
-              // Do not accept connection if the m_is_listen_running flag is set to false
-              if (!m_is_listen_running.load())
-              {
-                const char* msg = "SERVER_NOT_ACCEPTING\n";
-                ::send(client, msg, std::strlen(msg), 0);
-                std::cout << msg;
-                shutdown(client, SHUT_RDWR);
-                close(client);
-                return;
-              }
-              {
-                std::lock_guard lock(m_mutex);
-                m_commands.push(
-                  Command::AddConnection{
-                    client,
-                    client_info
-                  }
-                );
-              }
-              uint64_t value{1};
-              m_io_multiplexer.writeFD(m_command_fd, &value, sizeof(value));
-              std::cout << "Client connected successfully." << std::endl;
-            }
-          }
-          auto it = m_connections.find(fd);
-          if (it == m_connections.end())
-            return;
-          Connection& conn {*it->second};
-          if (ev.events & EPOLLIN)
-          {
-            constexpr std::uint32_t buffer_size {1024 * 64};
-            char receivedBuffer[buffer_size];
-            long recv_status {recv(fd, receivedBuffer, sizeof(receivedBuffer)-1, 0)};
-            if (recv_status > 0)
-            {
-              conn.recv_buffer.insert(
-                conn.recv_buffer.end(),
-                receivedBuffer,
-                receivedBuffer + recv_status
-              );
-              parseIncomingMessage(conn);
-            }
-            else if (recv_status == 0)
-            {
-              std::cout << "disconnected cleanly." << std::endl;
-              m_io_multiplexer.removeFD(conn.socket_descriptor);
-              m_connections.erase(it);
-              return;
-            }
-            else
-            {
-              if (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR)
-              {
-                m_commands.push(Command::RemoveConnection{fd});
-                uint64_t value {1};
-                m_io_multiplexer.writeFD(m_command_fd, &value, sizeof(value));
-                return;
-              }
-            }
-          }
-          if (ev.events & EPOLLOUT)
-          {
-            while (conn.send_offset < conn.send_buffer.size())
-            {
-              size_t remaining {conn.send_buffer.size() - conn.send_offset};
-              ssize_t send_status {
-                ::send(
-                  fd,
-                  conn.send_buffer.data() + conn.send_offset,
-                  remaining,
-                  0
-                )
-              };
-              if (send_status > 0)
-              {
-                conn.send_offset += send_status;
-                continue;
-              }
-              if (send_status == 0)
-              {
-                break;
-              }
-              if (send_status == -1)
-              {
-                if (errno == EAGAIN || errno == EWOULDBLOCK)
-                  break;
-
-                if (errno == EINTR)
-                  continue;
-
-                std::cout << "send error." << std::endl;
-                m_commands.push(Command::RemoveConnection{fd});
-                uint64_t value {1};
-                m_io_multiplexer.writeFD(m_command_fd, &value, sizeof(value));
-                break;
-              }
-            }
-            if (conn.send_offset == conn.send_buffer.size())
-            {
-              conn.send_buffer.clear();
-              conn.send_offset = 0;
-              if (!conn.outgoing_files.empty())
-              {
-                bool outgoing_files_not_finished {false};
-                for (auto& outgoing_file: conn.outgoing_files)
-                    if (m_message_handler.queueNextFileChunk(conn, outgoing_file.first))
-                      outgoing_files_not_finished = true;
-                if (outgoing_files_not_finished)
-                  return;
-              }
-              epoll_event ep_event {};
-              ep_event.events = EPOLLIN;
-              ep_event.data.fd = conn.socket_descriptor;
-              m_io_multiplexer.modifyFDSettings(conn.socket_descriptor, ep_event);
-            }
-          }
-          if (ev.events & EPOLLHUP)
-          {
-            std::cout << "socket hangup." << std::endl;
-            m_commands.push(Command::RemoveConnection{fd});
-            uint64_t value {1};
-            m_io_multiplexer.writeFD(m_command_fd, &value, sizeof(value));
-            return;
-          }
-          if (ev.events & EPOLLERR)
-          {
-            std::cout << "socket error." << std::endl;
-            m_commands.push(Command::RemoveConnection{fd});
-            uint64_t value {1};
-            m_io_multiplexer.writeFD(m_command_fd, &value, sizeof(value));
-            return;
-          }
+    constexpr std::uint32_t buffer_size {1024 * 64};
+    char receivedBuffer[buffer_size];
+    long recv_status {recv(fd, receivedBuffer, sizeof(receivedBuffer)-1, 0)};
+    if (recv_status > 0)
+    {
+      conn.recv_buffer.insert(
+        conn.recv_buffer.end(),
+        receivedBuffer,
+        receivedBuffer + recv_status
+      );
+      parseIncomingMessage(conn);
+    }
+    else if (recv_status == 0)
+    {
+      std::cout << "disconnected cleanly." << std::endl;
+      m_io_multiplexer.removeFD(conn.socket_descriptor);
+      m_connections.erase(it);
+      return;
+    }
+    else
+    {
+      if (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR)
+      {
+        m_commands.push(Command::RemoveConnection{fd});
+        uint64_t value {1};
+        m_io_multiplexer.writeFD(m_command_fd, &value, sizeof(value));
+        return;
       }
-    );
+    }
+  }
+  if (ev.events & EPOLLOUT)
+  {
+    while (conn.send_offset < conn.send_buffer.size())
+    {
+      size_t remaining {conn.send_buffer.size() - conn.send_offset};
+      ssize_t send_status {
+        ::send(
+          fd,
+          conn.send_buffer.data() + conn.send_offset,
+          remaining,
+          0
+        )
+      };
+      if (send_status > 0)
+      {
+        conn.send_offset += send_status;
+        continue;
+      }
+      if (send_status == 0)
+      {
+        break;
+      }
+      if (send_status == -1)
+      {
+        if (errno == EAGAIN || errno == EWOULDBLOCK)
+          break;
+
+        if (errno == EINTR)
+          continue;
+
+        std::cout << "send error." << std::endl;
+        m_commands.push(Command::RemoveConnection{fd});
+        uint64_t value {1};
+        m_io_multiplexer.writeFD(m_command_fd, &value, sizeof(value));
+        break;
+      }
+    }
+    if (conn.send_offset == conn.send_buffer.size())
+    {
+      conn.send_buffer.clear();
+      conn.send_offset = 0;
+      if (!conn.outgoing_files.empty())
+      {
+        bool outgoing_files_not_finished {false};
+        for (auto& outgoing_file: conn.outgoing_files)
+            if (m_message_handler.queueNextFileChunk(conn, outgoing_file.first))
+              outgoing_files_not_finished = true;
+        if (outgoing_files_not_finished)
+          return;
+      }
+      epoll_event ep_event {};
+      ep_event.events = EPOLLIN;
+      ep_event.data.fd = conn.socket_descriptor;
+      m_io_multiplexer.modifyFDSettings(conn.socket_descriptor, ep_event);
+    }
+  }
+  if (ev.events & EPOLLHUP)
+  {
+    std::cout << "socket hangup." << std::endl;
+    m_commands.push(Command::RemoveConnection{fd});
+    uint64_t value {1};
+    m_io_multiplexer.writeFD(m_command_fd, &value, sizeof(value));
+    return;
+  }
+  if (ev.events & EPOLLERR)
+  {
+    std::cout << "socket error." << std::endl;
+    m_commands.push(Command::RemoveConnection{fd});
+    uint64_t value {1};
+    m_io_multiplexer.writeFD(m_command_fd, &value, sizeof(value));
+    return;
   }
 }
 
-void ConnectionManager::stopEventLoop()
+void ConnectionManager::handleEvents()
 {
-  m_is_event_running.store(false);
-  uint64_t value{1};
-  m_io_multiplexer.writeFD(m_command_fd, &value, sizeof(value));
-}
-
-bool ConnectionManager::getEventLoopStatus() const
-{
-  return m_is_event_running.load();
-}
-
-void ConnectionManager::setEventLoopStatus(bool status)
-{
-  m_is_event_running.store(status);
+  m_io_multiplexer.onFDEvents(
+    [this](int fd, epoll_event& ev)
+    {
+      if (fd == m_command_fd)
+      {
+        std::uint64_t value {};
+        m_io_multiplexer.readFD(m_command_fd, &value, sizeof(value));
+        processCommands();
+        return;
+      }
+      {
+        auto it {m_listen_fds.find(fd)};
+        if (it != m_listen_fds.end())
+        {
+          const int& fd = *it;
+          Endpoint client_info {};
+          int client {
+            accept(
+              fd,
+              (struct sockaddr*)&client_info.socket_address_information,
+              &client_info.socket_address_information_length)
+          };
+          if (client == -1)
+            return;
+          // Do not accept connection if the m_is_listen_running flag is set to false
+          if (!m_is_listen_running.load())
+          {
+            const char* msg = "SERVER_NOT_ACCEPTING\n";
+            ::send(client, msg, std::strlen(msg), 0);
+            std::cout << msg;
+            shutdown(client, SHUT_RDWR);
+            close(client);
+            return;
+          }
+          {
+            std::lock_guard lock(m_mutex);
+            m_commands.push(
+              Command::AddConnection{
+                client,
+                client_info
+              }
+            );
+          }
+          uint64_t value{1};
+          m_io_multiplexer.writeFD(m_command_fd, &value, sizeof(value));
+          std::cout << "Client connected successfully." << std::endl;
+        }
+      }
+      dispatchEvent(fd, ev);
+    }
+  );
 }
 
 int ConnectionManager::connect(const std::string &hostname, std::uint16_t port)
@@ -515,27 +498,18 @@ int ConnectionManager::connect(const std::string &hostname, std::uint16_t port)
   return server_socket_descriptor;
 }
 
-int ConnectionManager::disconnect(int socket_descriptor)
+int ConnectionManager::disconnect(int fd)
 {
   {
     std::lock_guard lock(m_mutex);
-    m_commands.push(
-      Command::RemoveConnection{
-        socket_descriptor
-      }
-    );
+    m_commands.push(Command::RemoveConnection{fd});
   }
   uint64_t value {1};
   m_io_multiplexer.writeFD(m_command_fd, &value, sizeof(value));
   return 0;
 }
 
-int ConnectionManager::send(
-  int socket_descriptor,
-  const MessageType& message_type,
-  const char* data,
-  size_t length
-)
+int ConnectionManager::send(int fd, const MessageType& message_type, const char* data, size_t length)
 {
   std::vector<char> payload(length);
   std::memcpy(payload.data(), data, length);
@@ -547,15 +521,17 @@ int ConnectionManager::send(
     std::lock_guard lock(m_mutex);
     m_commands.push(
       Command::SendMessage{
-        socket_descriptor,
+        fd,
         message_type,
         std::move(payload),
         std::move(result)
       }
     );
   }
+
   std::uint64_t value {1};
   m_io_multiplexer.writeFD(m_command_fd, &value, sizeof(value));
+
   return future.get();
 }
 
