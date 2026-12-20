@@ -6,6 +6,7 @@ set(
   CPP_SOURCES
   "io_multiplexer_test.cpp"
   "thread_pool_test.cpp"
+  "utils_test.cpp"
 )
 
 foreach(src IN LISTS CPP_SOURCES)
