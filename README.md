@@ -30,3 +30,71 @@ The build process is straightforward on Linux and does not require any significa
 cmake -S . -B build -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
 cmake --build build
 ```
+
+## Usage Samples
+### Server
+```cpp
+#include <string_view>
+#include <csignal>
+
+#include "p2p_fss/network/Server.hpp"
+
+int main()
+{
+  static Server server{5000};
+
+  auto handler = []([[maybe_unused]] int signal_number) {
+    server.stopLoop();
+  };
+
+  std::signal(SIGTERM, handler);
+  std::signal(SIGINT, handler);
+
+  server.onMessageRequest(
+    []([[maybe_unused]] std::uint64_t request_id, std::string_view str_view)
+    {
+      std::cout << "Message Request Received: " << str_view << std::endl;
+    }
+  );
+
+  server.startLoop();
+}
+```
+
+### Sending and receiving messages
+```cpp
+#include <string_view>
+#include <iostream>
+#include <thread>
+#include <csignal>
+
+#include "p2p_fss/network/Client.hpp"
+
+int main()
+{
+  static Client client{"localhost", 5000};
+
+  auto handler = []([[maybe_unused]] int signal_number) {
+    client.disconnect();
+    client.stopLoop();
+  };
+
+  std::signal(SIGTERM, handler);
+  std::signal(SIGINT, handler);
+
+  client.onMessageResponse(
+    []([[maybe_unused]] std::uint64_t request_id, std::string_view str_view) 
+    {
+      std::cout << "Message Response Received: " << str_view << std::endl;
+      client.disconnect();
+      client.stopLoop();
+    }
+  );
+
+  std::thread eventThread {&Client::startLoop, std::ref(client)};
+
+  client.sendMessage("Hello, World!");
+
+  eventThread.join();
+}
+```
