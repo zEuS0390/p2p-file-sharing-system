@@ -1,5 +1,5 @@
-#ifndef P2P_FSS_NETWORK_IOMULTIPLEXER_HPP
-#define P2P_FSS_NETWORK_IOMULTIPLEXER_HPP
+#ifndef P2P_FSS_IOMULTIPLEXER_HPP
+#define P2P_FSS_IOMULTIPLEXER_HPP
 
 #include <sys/epoll.h>
 #include <iostream>
@@ -47,5 +47,5 @@ void IOMultiplexer::onFDEvents(Func&& func)
   }
 }
 
-#endif // P2P_FSS_NETWORK_IOMULTIPLEXER_HPP
+#endif // P2P_FSS_IOMULTIPLEXER_HPP
 
