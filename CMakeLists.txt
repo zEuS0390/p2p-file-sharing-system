@@ -33,6 +33,7 @@ set(
   "src/MessageHandler.cpp"
   "src/IOMultiplexer.cpp"
   "src/ThreadPool.cpp"
+  "src/Utils.cpp"
 )
 
 add_library(p2p_fss SHARED ${NETWORK_SRC_FILES})

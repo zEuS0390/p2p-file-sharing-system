@@ -14,13 +14,7 @@
 #include "p2p_fss/types/FileErrorCode.hpp"
 #include "p2p_fss/types/MessageType.hpp"
 #include "p2p_fss/types/Connection.hpp"
-
-void MessageHandler::appendBytes(std::vector<char>& buffer, const void* data, std::size_t size_t)
-{
-  const std::size_t offset {buffer.size()};
-  buffer.resize(offset + size_t);
-  std::memcpy(buffer.data() + offset, data, size_t);
-}
+#include "p2p_fss/Utils.hpp"
 
 void MessageHandler::dispatchMessage(Connection& connection, const char* data)
 {
@@ -39,8 +33,8 @@ void MessageHandler::dispatchMessage(Connection& connection, const char* data)
       std::string_view message {data+sizeof(MessageRequestHeader), message_request_header.message_size};
 
       std::vector<char> payload;
-      appendBytes(payload, &message_reponse_header, sizeof(message_reponse_header));
-      appendBytes(payload, message.data(), message.size());
+      Utils::appendBytes(payload, &message_reponse_header, sizeof(message_reponse_header));
+      Utils::appendBytes(payload, message.data(), message.size());
       queueMessage(connection, MessageType::MESSAGE_RESPONSE, payload.data(), payload.size());
 
       auto& handler = std::get<message_handler_detail::HandlerSlot<MessageType::MESSAGE_REQUEST> >(handlers).function;
@@ -87,8 +81,8 @@ void MessageHandler::dispatchMessage(Connection& connection, const char* data)
         };
 
         std::vector<char> payload;
-        appendBytes(payload, &file_error_header, sizeof(FileErrorHeader));
-        appendBytes(payload, buffer.data(), buffer.size());
+        Utils::appendBytes(payload, &file_error_header, sizeof(FileErrorHeader));
+        Utils::appendBytes(payload, buffer.data(), buffer.size());
         queueMessage(connection, MessageType::FILE_ERROR, payload.data(), payload.size());
 
         input_file_stream.close();
@@ -147,8 +141,8 @@ void MessageHandler::dispatchMessage(Connection& connection, const char* data)
 
         std::vector<char> payload;
 
-        appendBytes(payload, &file_error_header, sizeof(FileErrorHeader));
-        appendBytes(payload, error_message.data(), error_message.size());
+        Utils::appendBytes(payload, &file_error_header, sizeof(FileErrorHeader));
+        Utils::appendBytes(payload, error_message.data(), error_message.size());
         queueMessage(connection, MessageType::FILE_ERROR, payload.data(), payload.size());
 
         input_file_stream.close();
@@ -179,8 +173,8 @@ void MessageHandler::dispatchMessage(Connection& connection, const char* data)
       };
 
       std::vector<char> payload;
-      appendBytes(payload, &file_download_response_header, sizeof(FileDownloadResponseHeader));
-      appendBytes(payload, file_name_str.c_str(), file_name_str.size());
+      Utils::appendBytes(payload, &file_download_response_header, sizeof(FileDownloadResponseHeader));
+      Utils::appendBytes(payload, file_name_str.c_str(), file_name_str.size());
       queueMessage(connection, MessageType::FILE_DOWNLOAD_RESPONSE, payload.data(), payload.size());
 
       break;
@@ -229,8 +223,8 @@ void MessageHandler::dispatchMessage(Connection& connection, const char* data)
         file_error_header.error_code = FileErrorCode::FILE_GENERIC_ERROR;
         file_error_header.message_size = error_message.size();
         std::vector<char> payload;
-        appendBytes(payload, &file_error_header, sizeof(FileErrorHeader));
-        appendBytes(payload, error_message.data(), error_message.size());
+        Utils::appendBytes(payload, &file_error_header, sizeof(FileErrorHeader));
+        Utils::appendBytes(payload, error_message.data(), error_message.size());
         queueMessage(connection, MessageType::FILE_ERROR, payload.data(), payload.size());
         output_file_stream.close();
         break;
@@ -249,8 +243,8 @@ void MessageHandler::dispatchMessage(Connection& connection, const char* data)
       file_upload_info_header.filename_size = file_name_str.size();
 
       std::vector<char> payload;
-      appendBytes(payload, &file_upload_info_header, sizeof(FileUploadResponseHeader));
-      appendBytes(payload, file_name_str.data(), file_name_str.size());
+      Utils::appendBytes(payload, &file_upload_info_header, sizeof(FileUploadResponseHeader));
+      Utils::appendBytes(payload, file_name_str.data(), file_name_str.size());
 
       queueMessage(connection, MessageType::FILE_UPLOAD_RESPONSE, payload.data(), payload.size());
 
@@ -272,8 +266,8 @@ void MessageHandler::dispatchMessage(Connection& connection, const char* data)
           .message_size = error_message.size()
         };
         std::vector<char> payload;
-        appendBytes(payload, &file_error_header, sizeof(FileErrorHeader));
-        appendBytes(payload, error_message.data(), error_message.size());
+        Utils::appendBytes(payload, &file_error_header, sizeof(FileErrorHeader));
+        Utils::appendBytes(payload, error_message.data(), error_message.size());
         queueMessage(connection, MessageType::FILE_ERROR, payload.data(), payload.size());
         input_file_stream.close();
         break;
@@ -318,7 +312,7 @@ void MessageHandler::dispatchMessage(Connection& connection, const char* data)
           connection.incoming_files.erase(it);
           FileEndHeader file_end_header {file_chunk_header.transfer_id};
           std::vector<char> payload;
-          appendBytes(payload, &file_end_header, sizeof(FileEndHeader));
+          Utils::appendBytes(payload, &file_end_header, sizeof(FileEndHeader));
           queueMessage(connection, MessageType::FILE_END, payload.data(), payload.size());
         }
       }
@@ -362,8 +356,8 @@ void MessageHandler::queueMessage(Connection& connection, const MessageType& mes
   MessageHeader message_header {};
   message_header.payload_size = length;
   message_header.type = message_type,
-  appendBytes(connection.send_buffer, &message_header, sizeof(MessageHeader));
-  appendBytes(connection.send_buffer, data, length);
+  Utils::appendBytes(connection.send_buffer, &message_header, sizeof(MessageHeader));
+  Utils::appendBytes(connection.send_buffer, data, length);
 }
 
 bool MessageHandler::queueNextFileChunk(Connection &connection, std::uint64_t transfer_id)

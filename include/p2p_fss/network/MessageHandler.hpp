@@ -5,6 +5,7 @@
 #include <string_view>
 #include <functional>
 #include <cstdint>
+#include <cstddef>
 #include <tuple>
 
 #include "p2p_fss/types/MessageType.hpp"
@@ -87,7 +88,6 @@ private:
     message_handler_detail::HandlerSlot<MessageType::FILE_END>,
     message_handler_detail::HandlerSlot<MessageType::FILE_ERROR>
   >;
-  void appendBytes(std::vector<char>& buffer, const void* data, std::size_t size_t);
 public:
   void dispatchMessage(Connection& connection, const char* data);
   void queueMessage(Connection& connection, const MessageType& message_type, const char* data, size_t data_size);
