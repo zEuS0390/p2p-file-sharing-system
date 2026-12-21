@@ -124,6 +124,7 @@ void ConnectionManager::processCommand(Command::RemoveConnection& command)
     return;
   Connection& conn{*it->second};
   m_io_multiplexer.removeFD(conn.socket_descriptor);
+  ::close(conn.socket_descriptor);
   m_connections.erase(it);
 }
 
