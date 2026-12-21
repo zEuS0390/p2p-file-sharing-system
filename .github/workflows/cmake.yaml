@@ -1,0 +1,42 @@
+name: CMake
+
+on:
+  push:
+    branches:
+      - dev
+
+jobs:
+  build-linux:
+    runs-on: ubuntu-latest
+    steps:
+      # Check out the repository
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      # Install dependencies
+      - name: Install dependencies
+        shell: bash
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y cmake build-essential
+
+      # Configure the project
+      - name: Configure project
+        shell: bash
+        run: |
+          cmake -S ${{github.workspace}} \
+            -B ${{github.workspace}}/build \
+            -G "Unix Makefiles"
+
+      # Build the project
+      - name: Build project
+        shell: bash
+        run: |
+          cmake --build ${{github.workspace}}/build
+
+      # Run unit test
+      - name: Run unit test
+        shell: bash
+        run: |
+          ctest --test-dir ${{github.workspace}}/build/tests --output-on-failure
+
